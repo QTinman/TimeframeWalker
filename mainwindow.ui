@@ -102,6 +102,28 @@
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QToolButton" name="settings">
+        <property name="text">
+         <string>...</string>
+        </property>
+        <property name="icon">
+         <iconset resource="resources.qrc">
+          <normaloff>:/new/icon/settings.png</normaloff>:/new/icon/settings.png</iconset>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="coffee">
+        <property name="text">
+         <string>...</string>
+        </property>
+        <property name="icon">
+         <iconset resource="resources.qrc">
+          <normaloff>:/new/icon/coffeecup.png</normaloff>:/new/icon/coffeecup.png</iconset>
+        </property>
+       </widget>
+      </item>
      </layout>
     </item>
     <item row="2" column="0">
@@ -170,8 +192,44 @@
      <height>23</height>
     </rect>
    </property>
+   <widget class="QMenu" name="menuBot_commands">
+    <property name="title">
+     <string>Bot commands</string>
+    </property>
+    <addaction name="actionStopbuy"/>
+    <addaction name="actionReload_config"/>
+    <addaction name="actionForcesell_all"/>
+    <addaction name="actionList_status"/>
+    <addaction name="actionWhitelist"/>
+   </widget>
+   <addaction name="menuBot_commands"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
+  <action name="actionStopbuy">
+   <property name="text">
+    <string>Stopbuy</string>
+   </property>
+  </action>
+  <action name="actionReload_config">
+   <property name="text">
+    <string>Reload_config</string>
+   </property>
+  </action>
+  <action name="actionForcesell_all">
+   <property name="text">
+    <string>Forcesell all</string>
+   </property>
+  </action>
+  <action name="actionList_status">
+   <property name="text">
+    <string>List status</string>
+   </property>
+  </action>
+  <action name="actionWhitelist">
+   <property name="text">
+    <string>Whitelist</string>
+   </property>
+  </action>
  </widget>
  <resources>
   <include location="resources.qrc"/>

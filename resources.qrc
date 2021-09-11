@@ -3,5 +3,7 @@
         <file>t_black.png</file>
         <file>reload.png</file>
         <file>rsi.png</file>
+        <file>coffeecup.png</file>
+        <file>settings.png</file>
     </qresource>
 </RCC>
