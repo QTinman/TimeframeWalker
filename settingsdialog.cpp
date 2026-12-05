@@ -15,18 +15,24 @@ settingsDialog::settingsDialog(QWidget *parent) :
     if (ui->low_high->value() == 0) ui->low_high->setValue(25);
     ui->timer_min->setValue(loadsettings("timer_min").toInt());
     if (ui->timer_min->value() == 0) ui->timer_min->setValue(15);
+    ui->blackpercentdown->setValue(loadsettings("black_percentdown").toDouble());
+    if (ui->blackpercentdown->value() == 0) ui->blackpercentdown->setValue(-2);
     ui->lookbackcandles->setValue(loadsettings("lookbackcandles").toInt());
     if (ui->lookbackcandles->value() == 0) ui->lookbackcandles->setValue(10);
     ui->candles_10->setValue(loadsettings("candles_10").toInt());
     if (ui->candles_10->value() == 0) ui->candles_10->setValue(12);
-    ui->rsi_stop_nr->setValue(loadsettings("rsi_stop_nr").toInt());
+    ui->btc_fall->setValue(loadsettings("btc_fall").toDouble());
+    if (ui->btc_fall->value()==0) ui->btc_fall->setValue(-3.5);
+    ui->btc_reload->setValue(loadsettings("btc_reload").toDouble());
+    if (ui->btc_reload->value()==0) ui->btc_reload->setValue(0.3);
     ui->apikey->setText(loadsettings("apikey").toString());
     ui->autostopbuyrestart->setChecked(loadsettings("autorestart").toBool());
-    ui->servers_2->setText(loadsettings("autoserversrestart").toString());
+    ui->excludeservers->setText(loadsettings("excludeservers").toString());
     ui->redcandles_2->setValue(loadsettings("redcandles").toDouble());
     if (ui->redcandles_2->value() == 0) ui->redcandles_2->setValue(3);
     ui->persentgreen->setValue(loadsettings("greencandles").toDouble());
     if (ui->persentgreen->value() == 0) ui->persentgreen->setValue(3);
+    ui->maxpercentchange->setValue(loadsettings("maxpercentchange").toDouble());
     QStringList timeframes=loadsettings("timeframes").toStringList();
     if (timeframes.isEmpty()) timeframes={"5m","1h","2h","4h","8h"};
 
@@ -70,16 +76,19 @@ void settingsDialog::on_buttonBox_accepted()
     savesettings("autorestart",ui->autostopbuyrestart->isChecked());
     savesettings("redcandles",ui->redcandles_2->value());
     savesettings("greencandles",ui->persentgreen->value());
-    savesettings("autoserversrestart",ui->servers_2->text());
+    savesettings("excludeservers",ui->excludeservers->text());
+    savesettings("blackpercentdown",ui->blackpercentdown->value());
     savesettings("enablestop",ui->enableStop->isChecked());
     savesettings("pumpdetector",ui->pumpdetector->isChecked());
     savesettings("banreload",ui->banreload->value());
-    savesettings("rsi_stop_nr",ui->rsi_stop_nr->value());
+    savesettings("btc_fall",ui->btc_fall->value());
+    savesettings("btc_reload",ui->btc_reload->value());
     savesettings("low_high",ui->low_high->value());
     savesettings("candles_10",ui->candles_10->value());
     savesettings("timer_min",ui->timer_min->value());
     savesettings("apikey",ui->apikey->text());
     savesettings("lookbackcandles",ui->lookbackcandles->value());
+    savesettings("maxpercentchange",ui->maxpercentchange->value());
     QStringList servers=ui->servers->toPlainText().split("\n");
     QSettings appsettings("QTinman",appgroup);
     appsettings.beginGroup(appgroup);
@@ -87,14 +96,24 @@ void settingsDialog::on_buttonBox_accepted()
     appsettings.endGroup();
 }
 
-void settingsDialog::on_autofillservers_triggered(QAction *arg1)
+/*void settingsDialog::on_autofillservers_triggered()
 {
+    ui->excludeservers->clear();
     QStringList servers=loadsettings("servers").toStringList();
-    for(auto & a : servers) ui->servers_2->setText(a+",");
-}
+    for(auto & a : servers) ui->excludeservers->setText(ui->excludeservers->text()+a+",");
+    ui->excludeservers->setText(ui->excludeservers->text().mid(0,ui->excludeservers->text().length()-2));
+}*/
 
 void settingsDialog::on_autofillservers_clicked()
 {
+    ui->excludeservers->clear();
     QStringList servers=loadsettings("servers").toStringList();
-    for(auto & a : servers) ui->servers_2->setText(a+",");
+    for(auto & a : servers) ui->excludeservers->setText(ui->excludeservers->text()+a+",");
+    ui->excludeservers->setText(ui->excludeservers->text().mid(0,ui->excludeservers->text().length()-2));
+
+    /*QString addservers="";
+    QStringList servers=loadsettings("servers").toStringList();
+    for(auto & a : servers) addservers+=a+",";
+    addservers=addservers.mid(0,addservers.length()-1);
+    ui->excludeservers->setText(addservers);*/
 }

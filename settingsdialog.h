@@ -20,7 +20,7 @@ public:
 private slots:
     void on_buttonBox_accepted();
 
-    void on_autofillservers_triggered(QAction *arg1);
+    //void on_autofillservers_triggered();
 
     void on_autofillservers_clicked();
 

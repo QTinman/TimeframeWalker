@@ -30,6 +30,7 @@ public:
     bool readJsonFile(QString file_path, QVariantMap& result);
     void ctrl_whitelist(QJsonValue whitelist);
     void forcebuy(QString pair, double price, QString server);
+    QStringList readpairfromfile();
 
     ~MainWindow();
 
@@ -64,6 +65,8 @@ private slots:
     void on_actionList_status_triggered();
 
     void on_actionWhitelist_triggered();
+
+    void on_searchflatcoins_clicked();
 
 private:
     Ui::MainWindow *ui;

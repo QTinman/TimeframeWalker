@@ -7,18 +7,20 @@
 #include <QAction>
 
 QString appgroup="buysellmonitor";
-QString filename="candledata.json",pair="BTCUSDT",timeframe="1h",botcommand="", blacklistdisplay="";
+QString filename="candledata.json",pair="BTCUSDT",timeframe="1h",botcommand="", blacklistdisplay="",stake, exchange="binance";
 
 long startdate;
 QDateTime lastban=QDateTime::currentDateTime();
-int limit=24,days=24, commandid=0,  tot_average_percent, tot_downturn, tot_pair_whitelist;
-double tot_movepr=0;
+int limit=24,days=24, commandid=0,  tot_average_percent, tot_downturn, tot_pair_whitelist_pos, tot_pair_whitelist_neg, mSecDay=3600000; //3600000
+double tot_movepr_pos=0, tot_movepr_neg=0;
 QTimer *timer;
-QStringList timeframes={"5m","1h","2h","4h","8h","1d"}, blacklist, permblacklist, serverlist, botwhitelist, stakelist;
+QStringList timeframes={"5m","1h","2h","4h","8h","1d"}, blacklist, permblacklist, serverlist, botwhitelist, stakelist, coinlist;
 //={"ROSE/USDT","ROSE/BUSD","SOL/BUSD","SRM/BUSD","CRV/BUSD","ATOM/BUSD","CRV/USDT","ATOM/USDT"};
-bool customtimeframe=false, stopbot=false, botstopped=false, servererror=false, today=false, timeron=true, searchon=false, firstrun=true, isblacklist=false;
+bool customtimeframe=false, stopbot=false, botstopped=false, servererror=false, today=false,
+timeron=true, searchon=false, firstrun=true, isblacklist=false, stratget;
 
-QStringList pairlist = {"1INCHUSDT","AAVEUSDT","ADAUSDT","ALGOUSDT","ALICEUSDT","ALPHAUSDT","ANKRUSDT","ANTUSDT","ARUSDT","ARDRUSDT","ATOMUSDT",
+QStringList pairlist;
+/*{"1INCHUSDT","AAVEUSDT","ADAUSDT","ALGOUSDT","ALICEUSDT","ALPHAUSDT","ANKRUSDT","ANTUSDT","ARUSDT","ARDRUSDT","ATOMUSDT",
                         "AVAXUSDT","AXSUSDT","BAKEUSDT","BALUSDT","BANDUSDT","BATUSDT","BCHUSDT","BNTUSDT","BTCUSDT","BTCSTUSDT","BTGUSDT","BTSUSDT","BTTUSDT",
                         "CAKEUSDT","CELOUSDT","CELRUSDT","CFXUSDT","CHZUSDT","CKBUSDT","COMPUSDT","COTIUSDT","CRVUSDT","CTSIUSDT","CVCUSDT",
                         "DASHUSDT","DATAUSDT","DCRUSDT","DENTUSDT","DGBUSDT","DODOUSDT","DOGEUSDT","DOTUSDT","EGLDUSDT","ENJUSDT","EOSUSDT",
@@ -30,7 +32,7 @@ QStringList pairlist = {"1INCHUSDT","AAVEUSDT","ADAUSDT","ALGOUSDT","ALICEUSDT",
                         "SKLUSDT","SNXUSDT","SOLUSDT","SRMUSDT","STMXUSDT","STORJUSDT","STRAXUSDT","STXUSDT","SUNUSDT","SUPERUSDT","SUSHIUSDT",
                         "SXPUSDT","TFUELUSDT","THETAUSDT","TKOUSDT","TRXUSDT","UMAUSDT","UNIUSDT","VETUSDT","VTHOUSDT","WAVESUSDT","WINUSDT",
                         "WRXUSDT","XEMUSDT","XLMUSDT","XMRUSDT","XRPUSDT","XTZUSDT","XVGUSDT","XVSUSDT","YFIUSDT","ZECUSDT","ZENUSDT","ZILUSDT",
-                        "ZRXUSDT"};
+                        "ZRXUSDT"};*/
 
 
 MainWindow::MainWindow(QWidget *parent)
@@ -43,6 +45,9 @@ MainWindow::MainWindow(QWidget *parent)
     setGeometry(loadsettings("position").toRect());
     manager = new QNetworkAccessManager(this);
     connect(manager, SIGNAL(finished(QNetworkReply*)), this, SLOT(replyFinished(QNetworkReply*)));
+    pairlist=readpairfromfile();
+    pairlist.append(pair);
+    pairlist.sort();
     ui->pairlist->addItems(pairlist);
     ui->pairlist->setCurrentText(pair);
     ui->timeframes->addItems(timeframes);
@@ -53,7 +58,7 @@ MainWindow::MainWindow(QWidget *parent)
     botwhitelist=loadsettings("whitelist").toStringList();
     int timer_min = loadsettings("timer_min").toInt();
     if (timer_min == 0) timer_min=15;
-    ui->rsi->setValue(35);
+    ui->rsi->setValue(40);
     timer = new QTimer(this);
     if (!timer->isActive()) {
         connect(timer, SIGNAL(timeout()), this, SLOT(timerdone()));
@@ -80,12 +85,31 @@ MainWindow::~MainWindow()
     delete ui;
 }
 
+// https://api.kucoin.com/api/v1/market/candles?type=1hour&symbol=BTC-USDT&startAt=1566703297&endAt=1566789757
 void MainWindow::do_download()  // Docs https://binance-docs.github.io/apidocs/spot/en/
 {
+    QUrl url;
     botcommand="";
-    QUrl url = QUrl(QString("https://www.binance.com/api/v3/klines?symbol="+pair+"&interval="+timeframe+"&limit="+QString::number(limit))+"&startTime="+QString::number(startdate));
+    stratget=true;
+    if (pair == "BTC") qDebug() << pair << "  Pair wrong";
+    if (exchange=="binance")
+     url = QUrl(QString("https://www.binance.com/api/v3/klines?symbol="+pair+"&interval="+timeframe+"&limit="+QString::number(limit)+"&startTime="+QString::number(startdate)));
+    else if (exchange=="kucoin") {
+        if (timeframe == "5m") timeframe = "5min";
+        if (timeframe == "1h") timeframe = "1hour";
+        if (timeframe == "2h") timeframe = "2hour";
+        if (timeframe == "4h") timeframe = "4hour";
+        if (timeframe == "8h") timeframe = "8hour";
+        if (timeframe == "1d") timeframe = "1day";
+        if (pair.contains("USDT")) pair=pair.mid(0,pair.length()-4)+"-"+pair.mid(pair.length()-4,pair.length());
+        startdate=startdate/1000;
+        url = QUrl(QString("https://api.kucoin.com/api/v1/market/candles?symbol="+pair+"&type="+timeframe+"&startAt="+QString::number(startdate)));
+        //qDebug() << url;
+    }
+    QString szFull=QDateTime::fromMSecsSinceEpoch(startdate).toString("dddd d MMMM yyyy hh:mm:ss");
+    //qDebug() << szFull << " " << url;
     QNetworkRequest request(url);
-    manager->get(request);
+    if (exchange!="") manager->get(request);
 }
 
 
@@ -203,84 +227,133 @@ void MainWindow::process_json()
 {
     QStringList rsi_list;
     QJsonDocument jsonDoc = ReadJson(filename);
-    double low,high,open,close,previous_close=0,previous_high=0;
+    double low,high,open,close,previous_close=0,previous_high=0, highchange=0;
     QDateTime dt;
     QTime ct=QTime::currentTime();
-    stopbot=false;
-    double lowprice=0,highprice=0,lowopen=0,highopen=0,lowclose=0,highclose=0, averageprice=0;
-    QString QHigh_date, QLow_date,QOpen_low_date,QOpen_high_date,QClose_low_date,QClose_high_date;
-    for (int i=0;i<limit;i++)
+    //stopbot=false;
+    double lowprice=0,highprice=0,lowopen=0,highopen=0,lowclose=0,highclose=0, averageprice=0, opentimestamp,closetimestamp;
+    QString QHigh_date, QLow_date,QOpen_low_date,QOpen_high_date,QClose_low_date,QClose_high_date,qstarttime,Qopen,Qhigh,Qlow,Qclose;
+    int start=0,end=limit,i=0;
+    if (exchange=="binance") {
+        start=0;
+        end=limit;
+        i=start;
+    } else if (exchange=="kucoin") {
+        start=limit-1;
+        end=-1;
+        i=start;
+    }
+    while (i!=end)
     {
-        QString Qopen = jsonDoc[i][1].toString(); // 1=open
-        QString Qhigh = jsonDoc[i][2].toString(); // 2=high
-        QString Qlow = jsonDoc[i][3].toString(); // 3=low
-        QString Qclose = jsonDoc[i][4].toString(); // 4=close
-        if (i==0) rsi_list.append(QString::number(Qclose.toDouble()-Qopen.toDouble()));
-        if (i>0) rsi_list.append(QString::number(Qclose.toDouble()-previous_close));
+        //qDebug() << jsonDoc[i][1] << " " << jsonDoc[i][2].toString() << " " << jsonDoc[i][3].toString() << " " << jsonDoc[i][4].toString();
+        int timef=timeframe.mid(0,1).toInt();
+        if (timeframe.contains("hour")) timef*=60;
+        if (timeframe.contains("day")) timef*=60*24;
+        if (exchange=="binance") {
+            Qopen = jsonDoc[i][1].toString(); // 1=open
+            Qhigh = jsonDoc[i][2].toString(); // 2=high
+            Qlow = jsonDoc[i][3].toString(); // 3=low
+            Qclose = jsonDoc[i][4].toString(); // 4=close
+            opentimestamp = jsonDoc[i][0].toDouble(); // open time
+            closetimestamp = jsonDoc[i][6].toDouble(); // close time
+        }
+        if (exchange=="kucoin") {
+            Qopen = jsonDoc["data"][i][1].toString(); // 1=open
+            Qclose = jsonDoc["data"][i][2].toString(); // 2=close
+            Qhigh = jsonDoc["data"][i][3].toString(); // 3=high
+            Qlow = jsonDoc["data"][i][4].toString(); // 4=low
+
+            QString ots=jsonDoc["data"][i][0].toString(); // open time
+            opentimestamp = ots.toDouble()*1000;
+            closetimestamp = ots.toDouble()*1000+(timef*60); // close time
+
+            //qDebug() << Qopen << " " << Qclose << " " << Qhigh << " " << Qlow << " " << opentimestamp << " " << closetimestamp;
+        }
+        rsi_list.append(QString::number(Qclose.toDouble()-Qopen.toDouble()));
+        //if (i==0) rsi_list.append(QString::number(Qclose.toDouble()-Qopen.toDouble()));
+        //if (i>0) rsi_list.append(QString::number(Qclose.toDouble()-previous_close));
         low = Qlow.toDouble();
         high = Qhigh.toDouble();
         open = Qopen.toDouble();
         close = Qclose.toDouble();
         averageprice+=low+high;
+
+        dt.setMSecsSinceEpoch(startdate);
+        qstarttime = dt.toString("ddd d MMM - hh:mm");
+
+        dt.setMSecsSinceEpoch(opentimestamp);
+        QLow_date = dt.toString("ddd d MMM - hh:mm");
+        dt.setMSecsSinceEpoch(closetimestamp);
+        QHigh_date = dt.toString("ddd d MMM - hh:mm");
+        //qDebug()  << "Starttime " << qstarttime << " from " << QLow_date << " to " << QHigh_date;
+
         if (lowprice > low || lowprice == 0) {
             lowprice=low;
-            double timestamp = jsonDoc[i][0].toDouble(); // open time
-            dt.setMSecsSinceEpoch(timestamp);
+
+            dt.setMSecsSinceEpoch(opentimestamp);
             QLow_date = dt.toString("ddd d MMM - hh:mm");
         }
         if (highprice < high) {
             highprice=high;
-            double timestamp = jsonDoc[i][0].toDouble(); // open time
-            dt.setMSecsSinceEpoch(timestamp);
+            dt.setMSecsSinceEpoch(opentimestamp);
             QHigh_date = dt.toString("ddd d MMM - hh:mm");
         }
         if (lowopen > open || lowopen == 0) {
             lowopen=open;
-            double timestamp = jsonDoc[i][0].toDouble(); // open time
-            dt.setMSecsSinceEpoch(timestamp);
+            dt.setMSecsSinceEpoch(opentimestamp);
             QOpen_low_date = dt.toString("ddd d MMM - hh:mm");
         }
         if (highopen < open) {
             highopen=open;
-            double timestamp = jsonDoc[i][0].toDouble(); // open time
-            dt.setMSecsSinceEpoch(timestamp);
+            dt.setMSecsSinceEpoch(opentimestamp);
             QOpen_high_date = dt.toString("ddd d MMM - hh:mm");
         }
         if (lowclose > close || lowclose == 0) {
             lowclose=close;
-            double timestamp = jsonDoc[i][6].toDouble(); // close time
-            dt.setMSecsSinceEpoch(timestamp);
+            dt.setMSecsSinceEpoch(closetimestamp);
             QClose_low_date = dt.toString("ddd d MMM - hh:mm");
         }
         if (highclose < close) {
             highclose=close;
-            double timestamp = jsonDoc[i][6].toDouble(); // close time
-            dt.setMSecsSinceEpoch(timestamp);
+            dt.setMSecsSinceEpoch(closetimestamp);
             QClose_high_date = dt.toString("ddd d MMM - hh:mm");
         }
-        if (pair=="BTCUSDT" && botMonitor(previous_high,high,previous_close,close, i)) {
+        double tmpchange=0;
+        if (previous_close > 0) tmpchange=(close/previous_close*100)-100;
+        if (tmpchange < 0) tmpchange=tmpchange*-1;
+        if (tmpchange>highchange) highchange=tmpchange;
+        //if (pair=="BTC"+stake) qDebug() << pair << " " << previous_high << " " << high << " " << previous_close << " " << close << " " << i;
+
+        if (pair=="BTC"+stake && botMonitor(previous_high,high,previous_close,close, i)) {
             stopbot=true;
             qDebug() << previous_high << " " << high << " " << previous_close << " " << close << " " << i;
         }
+        if (stopbot && pair=="BTC"+stake && i==32) {
+            double percent_change_close=(close/previous_close*100)-100;
+            double btc_reload=loadsettings("btc_reload").toDouble();
+            if (percent_change_close>btc_reload) stopbot=false;
+        }
         previous_high=Qhigh.toDouble();
         previous_close=Qclose.toDouble();
+        if (exchange=="binance") i++;
+        if (exchange=="kucoin") i--;
     }
     double rsi=0;
     if (limit==33) rsi = calc_rsi(rsi_list);
-    if (limit == 33 && rsi < loadsettings("rsi_stop_nr").toInt() && loadsettings("enablestop").toBool() && pair == "BTCUSDT") stopbot=true;
+    //if (limit == 33 && rsi < loadsettings("rsi_stop_nr").toInt() && loadsettings("enablestop").toBool() && pair == "BTCUSDT") stopbot=true;
     if (stopbot && !botstopped && loadsettings("enablestop").toBool()) {
         botstopped=true;
         qDebug() << rsi;
         for ( const auto& s : serverlist  )
             strat_command("stopbuy","","post",s);
         //if (searchon) strat_command("forcesell","{\"tradeid\": \"all\"}");
-        ui->transferLog->appendPlainText("BotStopped!");
+        ui->transferLog->appendHtml("<b>BotStopped!</b>");
     }
     if (!stopbot && botstopped && loadsettings("enablestop").toBool()) {
         botstopped=false;
         for ( const auto& s : serverlist  )
             strat_command("reload_config","","post",s);
-        ui->transferLog->appendPlainText("BotReloaded!");
+        ui->transferLog->appendHtml("<b>BotReloaded!</b>");
     }
     averageprice = averageprice/limit/2;
     QDate cd = QDate::currentDate();
@@ -290,32 +363,34 @@ void MainWindow::process_json()
     if (previous_close<0.001) trailingZeros=7;
     if (previous_close<0.1&&previous_close>0.001) trailingZeros=5;
     //qDebug() << trailingZeros << " " << previous_close;
-    double percent_change=(highprice/lowprice*100)-100;
+    double percent_change=(highclose/lowclose*100)-100;
     if (!ui->seekAll->isChecked() && !searchon) {
-        ui->transferLog->appendPlainText("Timeframe: "+timeframe+" - Number of candles: "+QString::number(limit));
-        ui->transferLog->appendPlainText("Pair: "+pair+" Startdate: "+ui->startdate->date().toString("ddd d MMM"));
-        //ui->transferLog->appendPlainText("--- Low ---");
-        ui->transferLog->appendPlainText("Last close: "+QLocale(QLocale::English).toString(previous_close,'F',trailingZeros));
-        ui->transferLog->appendPlainText("Lowest price: "+ QLocale(QLocale::English).toString(lowprice,'F',trailingZeros) + " Date: " + QLow_date);
-        ui->transferLog->appendPlainText("Lowest open: "+ QLocale(QLocale::English).toString(lowopen,'F',trailingZeros) + " Date: " + QOpen_low_date);
-        ui->transferLog->appendPlainText("Lowest close: "+ QLocale(QLocale::English).toString(lowclose,'F',trailingZeros) + " Date: " + QClose_low_date);
-        //ui->transferLog->appendPlainText("--- High ---");
-        ui->transferLog->appendPlainText("Average price: "+ QLocale(QLocale::English).toString(averageprice,'F',trailingZeros));
-        if (limit==33) ui->transferLog->appendPlainText("RSI: "+ QLocale(QLocale::English).toString(rsi,'F',2));
-        ui->transferLog->appendPlainText("Highest price: "+ QLocale(QLocale::English).toString(highprice,'F',trailingZeros) + " Date: " + QHigh_date);
-        ui->transferLog->appendPlainText("Highest open: "+ QLocale(QLocale::English).toString(highopen,'F',trailingZeros) + " Date: " + QOpen_high_date);
-        ui->transferLog->appendPlainText("Highest close: "+ QLocale(QLocale::English).toString(highclose,'F',trailingZeros) + " Date: " + QClose_high_date);
+        ui->transferLog->appendHtml("Timeframe: <b>"+timeframe+"</b> - Number of candles: "+QString::number(limit));
+        ui->transferLog->appendHtml("Pair: <b>"+pair+"</b> Startdate: "+ui->startdate->date().toString("ddd d MMM"));
+        //ui->transferLog->appendHtml("--- Low ---");
+        ui->transferLog->appendHtml("Last close: "+QLocale(QLocale::English).toString(previous_close,'F',trailingZeros));
+        ui->transferLog->appendHtml("Lowest price: "+ QLocale(QLocale::English).toString(lowprice,'F',trailingZeros) + " Date: " + QLow_date);
+        ui->transferLog->appendHtml("Lowest open: "+ QLocale(QLocale::English).toString(lowopen,'F',trailingZeros) + " Date: " + QOpen_low_date);
+        ui->transferLog->appendHtml("Lowest close: "+ QLocale(QLocale::English).toString(lowclose,'F',trailingZeros) + " Date: " + QClose_low_date);
+        //ui->transferLog->appendHtml("--- High ---");
+        ui->transferLog->appendHtml("Average price: "+ QLocale(QLocale::English).toString(averageprice,'F',trailingZeros));
+        if (limit==33) ui->transferLog->appendHtml("RSI: "+ QLocale(QLocale::English).toString(rsi,'F',2));
+        ui->transferLog->appendHtml("Highest price: "+ QLocale(QLocale::English).toString(highprice,'F',trailingZeros) + " Date: " + QHigh_date);
+        ui->transferLog->appendHtml("Highest open: "+ QLocale(QLocale::English).toString(highopen,'F',trailingZeros) + " Date: " + QOpen_high_date);
+        ui->transferLog->appendHtml("Highest close: "+ QLocale(QLocale::English).toString(highclose,'F',trailingZeros) + " Date: " + QClose_high_date);
 
-        ui->transferLog->appendPlainText("Percent change: "+ QLocale(QLocale::English).toString(percent_change,'F',2)+"%");
-        ui->transferLog->appendPlainText("------------------------");
+        ui->transferLog->appendHtml("Percent change: "+ QLocale(QLocale::English).toString(percent_change,'F',2)+"%");
+        ui->transferLog->appendHtml("------------------------");
     } else {
         if (ui->rsi->value() >= rsi && loadsettings("enablestop").toBool() && !searchon) {
-            ui->transferLog->appendPlainText(pair+" Last close "+QLocale(QLocale::English).toString(previous_close,'F',trailingZeros)+" RSI "+QLocale(QLocale::English).toString(rsi,'F',2));
+            ui->transferLog->appendHtml(pair+" Last close "+QLocale(QLocale::English).toString(previous_close,'F',trailingZeros)+" RSI "+QLocale(QLocale::English).toString(rsi,'F',2));
         }
         if (searchon) {
             double percent_change_close=(highclose/lowclose*100)-100;
-            int low_high=loadsettings("low_high").toInt();
-            //if (percent_change_close > low_high) ui->transferLog->appendPlainText( pair + " rise " + QLocale(QLocale::English).toString(percent_change_close,'F',2)+"% RSI "+QLocale(QLocale::English).toString(rsi,'F',2)+" - " + ct.toString());
+            double maxpercentchange=loadsettings("maxpercentchange").toDouble();
+
+            //if (percent_change_close < maxpercentchange) ui->transferLog->appendHtml( pair + " Max change % " + QLocale(QLocale::English).toString(percent_change_close,'F',2)+"% RSI "+QLocale(QLocale::English).toString(rsi,'F',2)+" - " + ct.toString());
+            if (highchange > maxpercentchange && ui->rsi->value() > rsi) ui->transferLog->appendHtml( pair + " Max change % " + QLocale(QLocale::English).toString(percent_change_close,'F',2)+"% RSI "+QLocale(QLocale::English).toString(rsi,'F',2)+" - " + ct.toString());
             //if (high/low > 1.25) qDebug() << pair << " " << QLocale(QLocale::English).toString(percent_change,'F',2)+"%" << " rise " << ct.toString();
         }
     }
@@ -331,23 +406,31 @@ void MainWindow::replyFinished (QNetworkReply *reply)
 {
     if(reply->error())
     {
-        ui->transferLog->appendPlainText("ERROR!");
-        ui->transferLog->appendPlainText(reply->errorString());
+        QByteArray rawtable=reply->readAll();
+        ui->transferLog->appendHtml("ERROR!");
+        ui->transferLog->appendHtml(reply->errorString());
+        ui->transferLog->appendHtml(rawtable);
+        qDebug() << "Error: " << reply->error() <<
+        ", Message: " << reply->errorString() <<
+        ", Code: " << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() <<
+        ", Description: " << rawtable;
+
     }
     else
     {
-        //ui->transferLog->appendPlainText(reply->header(QNetworkRequest::ContentTypeHeader).toString());
-        //ui->transferLog->appendPlainText(reply->header(QNetworkRequest::LastModifiedHeader).toDateTime().toString());
-        //ui->transferLog->appendPlainText(reply->header(QNetworkRequest::ContentLengthHeader).toString());
-        //ui->transferLog->appendPlainText(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toString());
-        //ui->transferLog->appendPlainText(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString());
-        //ui->transferLog->appendPlainText("OK");
+        //ui->transferLog->appendHtml(reply->header(QNetworkRequest::ContentTypeHeader).toString());
+        //ui->transferLog->appendHtml(reply->header(QNetworkRequest::LastModifiedHeader).toDateTime().toString());
+        //ui->transferLog->appendHtml(reply->header(QNetworkRequest::ContentLengthHeader).toString());
+        //ui->transferLog->appendHtml(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toString());
+        //ui->transferLog->appendHtml(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString());
+        //ui->transferLog->appendHtml("OK");
 
         QFile *file = new QFile(filename);
         if (file->error()) qDebug() << file->errorString();
         QByteArray data=reply->readAll();
         QJsonParseError parserError;
-        QJsonDocument cryptolist = QJsonDocument::fromJson(data, &parserError);
+        QJsonDocument cryptolist;
+        if (stratget) cryptolist = QJsonDocument::fromJson(data, &parserError);
         if(file->open(QFile::WriteOnly))
         {
             file->write(data);
@@ -357,39 +440,42 @@ void MainWindow::replyFinished (QNetworkReply *reply)
         delete file;
         //qDebug() << commandid;
         QJsonDocument jsonDoc = ReadJson(filename);
-        //qDebug() << jsonDoc[0]["trade_id"] << " " << jsonDoc.isArray() << " " << jsonDoc.array();
+
+        //qDebug() << jsonDoc["data"] << " " << jsonDoc["data"].isArray() << " " << jsonDoc.array();
         /*if (commandid==3 && !jsonDoc.isEmpty()) {
             //qDebug() << jsonDoc.array().count();
             qDebug() << ispump(jsonDoc);
         }*/
         //qDebug() << commandid;
-        if (commandid==5 && !jsonDoc.isEmpty()) ctrl_whitelist(jsonDoc["whitelist"]);
-        if (commandid==6 && !jsonDoc.isEmpty()) {
+        if (commandid==5 && !cryptolist.isEmpty()) ctrl_whitelist(cryptolist["whitelist"]);
+        if (commandid==6 && !cryptolist.isEmpty()) {
             //qDebug() << pair;
-            if (ispump(jsonDoc) && loadsettings("pumpdetector").toBool()) {
+            if (ispump(cryptolist) && loadsettings("pumpdetector").toBool()) {
                 QString tmppair=pair.mid(0,pair.length()-4)+"/"+pair.mid(pair.length()-4,4);
+                int pos=tmppair.indexOf("-");
+                if (pos > 0) tmppair.remove("-");
                 blacklist.append(tmppair);
                 if (!blacklistdisplay.contains(tmppair)) blacklistdisplay += tmppair + " ";
                 savesettings("activeblacklist",blacklistdisplay);
             }
             commandid=5;
         }
-        if (botcommand == "status" && !jsonDoc.isEmpty()) {
-            for (int i=0;i<jsonDoc.array().count() ;i++ ) {
-                ui->transferLog->appendPlainText(QString::number(jsonDoc[i]["trade_id"].toDouble()));
-                ui->transferLog->appendPlainText(jsonDoc[i]["pair"].toString());
-                int pos=jsonDoc[i]["pair"].toString().indexOf("/");
-                pair=jsonDoc[i]["pair"].toString().mid(0,pos)+jsonDoc[i]["pair"].toString().mid(pos+1,jsonDoc[i]["pair"].toString().length()-pos);
+        if (botcommand == "status" && !cryptolist.isEmpty()) {
+            for (int i=0;i<cryptolist.array().count() ;i++ ) {
+                ui->transferLog->appendHtml(QString::number(cryptolist[i]["trade_id"].toDouble()));
+                ui->transferLog->appendHtml(cryptolist[i]["pair"].toString());
+                int pos=cryptolist[i]["pair"].toString().indexOf("/");
+                pair=cryptolist[i]["pair"].toString().mid(0,pos)+cryptolist[i]["pair"].toString().mid(pos+1,cryptolist[i]["pair"].toString().length()-pos);
                 //qDebug() << pair;
                 //qDebug() << "Array count " << jsonDoc.array().count();
                 timeframe="1h";
                 limit=33;
-                startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(3600000*33);
+                startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(mSecDay*33);
                 commandid=3;
                 do_download();
             }
         }
-        if (!jsonDoc["status"].toString().isEmpty()) ui->transferLog->appendPlainText(jsonDoc["status"].toString());
+        if (!cryptolist["status"].toString().isEmpty()) ui->transferLog->appendHtml(cryptolist["status"].toString());
         if (botcommand.isEmpty()) process_json();
     }
 
@@ -398,40 +484,115 @@ void MainWindow::replyFinished (QNetworkReply *reply)
 
 bool MainWindow::ispump(QJsonDocument jsonDoc)
 {
-    double firstclose,lastclose1, lastclose2, low=1000000,
+    double firstclose,lastclose1, lastclose2, lastclose3, low=1000000,
             high=0, ten_minus=0, previous_movement=0, movement=0,previous_close=0,
-            average_movement=0, max_movement=0, avrvol=0,lastvol=0,livevol=0,greencandle=0;
+            average_movement=0, max_movement=0, avrvol=0,lastvol=0,livevol=0,greencandle=0,
+            opentimestamp,closetimestamp, prsup=0, prsdown=0;
     int movementlogic=0, redcandles=0, downturn=0;
-    QString qfirstclose,qlastclose1, qlastclose2, close, qten_minus, qvolumn;
+    QString qfirstclose,qlastclose1, qlastclose2, qlastclose3, Qclose, qten_minus, qvolumn, qopentime, qclosetime, qstarttime,Qopen;
     QStringList rsi_list;
     //delay(1000);
     QTime ct=QTime::currentTime();
+    QDateTime dt;
+    bool enablestop=loadsettings("enablestop").toBool();
     int lookback = loadsettings("lookbackcandles").toInt();
-    for (int i=0;i<limit;i++)
+    int start=0,end=limit,i=0;
+    if (exchange=="binance") {
+        start=0;
+        end=limit;
+        i=start;
+    } else if (exchange=="kucoin") {
+        start=limit-1;
+        end=-1;
+        i=start;
+    }
+    while (i!=end)
     {
-        qvolumn = jsonDoc[i][5].toString(); // 0=volumn
-        if (i==0) qfirstclose = jsonDoc[i][4].toString(); // 4=close
-        QString Qopen = jsonDoc[i][1].toString(); // 1=open
-        if (i==limit-1) qlastclose1 = jsonDoc[i][4].toString(); // 4=close
-        if (i==limit-2) qlastclose2 = jsonDoc[i][4].toString(); // 4=close
-        if (i==limit-lookback) qten_minus = jsonDoc[i][4].toString(); // 4=close
-        close = jsonDoc[i][4].toString();
-        if (low > close.toDouble()) low = close.toDouble();
-        if (high < close.toDouble()) high = close.toDouble();
-        if (Qopen.toDouble()>close.toDouble()) redcandles++;  // red candle
+        int timef=timeframe.mid(0,1).toInt();
+        if (timeframe.contains("hour")) timef*=60;
+        if (timeframe.contains("day")) timef*=60*24;
+
+        if (exchange=="binance") {
+            qvolumn = jsonDoc[i][5].toString(); // 0=volumn
+            Qopen = jsonDoc[i][1].toString(); // 1=open
+            Qclose = jsonDoc[i][4].toString();
+            opentimestamp = jsonDoc[i][0].toDouble(); // open time
+            closetimestamp = jsonDoc[i][6].toDouble(); // close time
+
+            if (i==0) qfirstclose = jsonDoc[i][4].toString(); // 4=close firstcandle, oldest one
+            if (i==limit-1) qlastclose1 = jsonDoc[i][4].toString(); // 4=close lastcandle-1
+            if (i==limit-2) qlastclose2 = jsonDoc[i][4].toString(); // 4=close lastcandle-2
+            if (i==limit-3) qlastclose3 = jsonDoc[i][4].toString(); // 4=close lastcandle-3
+            if (i==limit-lookback) qten_minus = jsonDoc[i][4].toString(); // 4=close lastcandle-lookback
+
+            if (i>limit-6 && i<limit-2) {
+                //qDebug() << pair << " " << (Qopen.toDouble() / Qclose.toDouble()*100)-100 << " " << i;
+                if (prsup < (Qclose.toDouble() / Qopen.toDouble()*100)-100) prsup=(Qclose.toDouble() / Qopen.toDouble()*100)-100;
+            }
+            if (i>limit-2 && i<limit) {
+                //qDebug() << pair << " " << (Qopen.toDouble() / Qclose.toDouble()*100)-100 << " " << i;
+                if (prsdown > (Qclose.toDouble() / Qopen.toDouble()*100)-100) prsdown=(Qclose.toDouble() / Qopen.toDouble()*100)-100;
+            }
+        }
+        if (exchange=="kucoin") {
+            qvolumn = jsonDoc["data"][i][5].toString(); // 0=volumn
+            Qopen = jsonDoc["data"][i][1].toString(); // 1=open
+            Qclose = jsonDoc["data"][i][2].toString();
+            QString ots=jsonDoc["data"][i][0].toString(); // open time
+            opentimestamp = ots.toDouble()*1000;
+            closetimestamp = ots.toDouble()*1000+(timef*60); // close time
+
+            if (i==limit-1) qfirstclose = jsonDoc["data"][i][2].toString(); // 2=close
+            if (i==0) qlastclose1 = jsonDoc["data"][i][2].toString(); // 2=close
+            if (i==1) qlastclose2 = jsonDoc["data"][i][2].toString(); // 2=close
+            if (i==2) qlastclose3 = jsonDoc["data"][i][2].toString(); // 2=close
+            if (i==lookback) qten_minus = jsonDoc["data"][i][2].toString(); // 2=close
+
+            if (i<5 && i>1) {
+                //qDebug() << pair << " " << (Qopen.toDouble() / Qclose.toDouble()*100)-100 << " " << i;
+                if (prsup < (Qclose.toDouble() / Qopen.toDouble()*100)-100) prsup=(Qclose.toDouble() / Qopen.toDouble()*100)-100;
+            }
+            if (i==0) {
+                //qDebug() << pair << " " << (Qopen.toDouble() / Qclose.toDouble()*100)-100 << " " << i;
+                if (prsdown > (Qclose.toDouble() / Qopen.toDouble()*100)-100) prsdown=(Qclose.toDouble() / Qopen.toDouble()*100)-100;
+            }
+        }
+
+
+
+        dt.setMSecsSinceEpoch(startdate);
+        qstarttime = dt.toString("ddd d MMM - hh:mm");
+
+        dt.setMSecsSinceEpoch(opentimestamp);
+        qopentime = dt.toString("ddd d MMM - hh:mm");
+        dt.setMSecsSinceEpoch(closetimestamp);
+        qclosetime = dt.toString("ddd d MMM - hh:mm");
+        //qDebug() << "Starttime " << qstarttime << " from " << qopentime << " to " << qclosetime;
+
+
+        if (low > Qclose.toDouble()) low = Qclose.toDouble();
+        if (high < Qclose.toDouble()) high = Qclose.toDouble();
+        if (Qopen.toDouble()>Qclose.toDouble()) redcandles++;  // red candle
 
         //if (i==0) qDebug() << pair << " fistvolumn " << qvolumn;
         //if (i==16) qDebug() << "middlevolumn " << qvolumn;
         //if (i==limit-2) qDebug() << "endvolumn " << qvolumn;
-        if (i>limit-7 && i<limit-2) avrvol+=qvolumn.toDouble();
-        if (i==limit-2) lastvol=qvolumn.toDouble();
-        if (i==limit-1) livevol=qvolumn.toDouble();
-
+        if (exchange=="binance") {
+            if (i>limit-7 && i<limit-2) avrvol+=qvolumn.toDouble();
+            if (i==limit-2) lastvol=qvolumn.toDouble();
+            if (i==limit-1) livevol=qvolumn.toDouble();
+        }
+        if (exchange=="kucoin") {
+            if (i<6 && i>1) avrvol+=qvolumn.toDouble();
+            if (i==1) lastvol=qvolumn.toDouble();
+            if (i==0) livevol=qvolumn.toDouble();
+        }
         // detect start of a pump
-        if (i==0) rsi_list.append(QString::number(close.toDouble()-Qopen.toDouble()));
-        if (i>0) rsi_list.append(QString::number(close.toDouble()-previous_close));
-        if (previous_close > 0) movement=(close.toDouble()/previous_close*100)-100;
-        else movement=(close.toDouble()/Qopen.toDouble()*100)-100;
+        //if (i==0)
+        rsi_list.append(QString::number(Qclose.toDouble()-Qopen.toDouble()));
+        //if (i>0) rsi_list.append(QString::number(Qclose.toDouble()-previous_close));
+        if (Qopen.toDouble() > 0) movement=(Qclose.toDouble()/Qopen.toDouble()*100)-100;
+        else movement=(Qclose.toDouble()/Qopen.toDouble()*100)-100;
 
         greencandle+=movement;
         if (movement<-2.5 ) downturn--;
@@ -451,7 +612,9 @@ bool MainWindow::ispump(QJsonDocument jsonDoc)
         //if (i==limit-1) qDebug() << average_movement << " " << movement;
         //if (i==limit-1 && previous_movement < movement-5) qDebug() << pair << " " << previous_movement << " " << movement << " " << close << " " << ct;
         previous_movement=movement;
-        previous_close=close.toDouble();
+        previous_close=Qclose.toDouble();
+        if (exchange=="binance") i++;
+        if (exchange=="kucoin") i--;
     }
     //Calculation of variables
     avrvol=avrvol/5;
@@ -461,15 +624,16 @@ bool MainWindow::ispump(QJsonDocument jsonDoc)
     firstclose = qfirstclose.toDouble();
     lastclose1 = qlastclose1.toDouble();
     lastclose2 = qlastclose2.toDouble();
+    lastclose3 = qlastclose3.toDouble();
     double movepr=(lastclose1/lastclose2*100)-100;
-    tot_movepr+=movepr;
-    tot_pair_whitelist++;
     if (movepr > 0) {
-        tot_movepr+=movepr;
+        tot_pair_whitelist_pos++;
+        tot_movepr_pos+=movepr;
 
     }
     else {
-        tot_movepr-=movepr;
+        tot_movepr_neg+=movepr;
+        tot_pair_whitelist_neg++;
 
     }
     //qDebug() << pair << " " << movepr;
@@ -491,31 +655,48 @@ bool MainWindow::ispump(QJsonDocument jsonDoc)
 
 
     // a forcebuy if commands, a pump detector if commands
-    if (avrvol*1.5<livevol && minutes < 40 && lastclose2<lastclose1) {
-        qDebug() << pair << " average volume*1.55 < live"
+    /*if (avrvol<livevol && lastvol/2<livevol && minutes<15 && lastclose2<lastclose1) {
+        qDebug() << pair << " average volume < live"
     << QLocale(QLocale::English).toString(avrvol,'F',2) << " last full candle volume " << QLocale(QLocale::English).toString(lastvol,'F',2) << " live candle volume " <<
-       QLocale(QLocale::English).toString(livevol,'F',2) << " close1 " << QLocale(QLocale::English).toString(lastclose1,'F',2) << " close2" <<
-       QLocale(QLocale::English).toString(lastclose2,'F',2);
-       //forcebuy(addslashpair(pair),0,"192.168.3.10:8020");
-    }
+       QLocale(QLocale::English).toString(livevol,'F',2) << " close2 " << QLocale(QLocale::English).toString(lastclose2,'F',2) << " close1" <<
+       QLocale(QLocale::English).toString(lastclose1,'F',2) << " " << ctime.toString();
+       //forcebuy(addslashpair(pair),lastclose1,"192.168.3.10:8020");
+    }*/
     //if (average_movement<0.1) qDebug() << "Slow movement coin " << pair;
     //if (average_movement+0.5 < movement && average_movement+2 > movement && high/low < 1.10) qDebug() << "Average Movementdetect " << pair << " " << average_movement << " " << movement << " " << close << " " << ct;
-    if (average_movement<0.3 && movement > 3) qDebug() << "Average Movementdetect " <<  pair << " " << average_movement << " " << movement << " " << close << " " << ct;
+    if (average_movement<0.3 && movement > 3) qDebug() << "Average Movementdetect " <<  pair << " " << average_movement << " " << movement << " " << Qclose << " " << ct;
     if (max_movement+0.4 < movement && max_movement <= 4) {
-        //ui->transferLog->appendPlainText("Max Movementdetect " + pair + " max before " + QString::number(max_movement) + "% last candle " + QString::number(movement) + "% price " + close + " rsi " + QString::number(rsi) + " " + ct.toString());
+        //ui->transferLog->appendHtml("Max Movementdetect " + pair + " max before " + QString::number(max_movement) + "% last candle " + QString::number(movement) + "% price " + close + " rsi " + QString::number(rsi) + " " + ct.toString());
         //qDebug() << "Max Movementdetect " << pair << " " << max_movement << "% " << movement << "% " << close << " " << ct;
     }
     // && max_movement+2 > movement && high/low < 1.10
     //if (high/low > low_high) qDebug() << pair << " " << QLocale(QLocale::English).toString(rise,'F',2)+"%" << " rise " << ct.toString();
 
     // Blacklist pump detector logic
-    if (high/low > low_high && firstclose<lastclose1 && lastclose2>lastclose1 && lastclose1/ten_minus > candles_10 && !pumpdetector)
-        ui->transferLog->appendPlainText("Blacklist would "+pair+" close-1 "+QLocale(QLocale::English).toString(lastclose2,'F',2)+" lastclose "+QLocale(QLocale::English).toString(lastclose1,'F',2) );
-    if (high/low > low_high && firstclose<lastclose1 && lastclose2>lastclose1 && lastclose1/ten_minus > candles_10 && pumpdetector){
+    double prsmove2=(lastclose2/lastclose3*100)-100;
+    double prsmove=(lastclose1/lastclose2*100)-100;
+
+
+    double blackpercentdown = loadsettings("black_percentdown").toDouble();
+    if (blackpercentdown == 0) blackpercentdown=-2;
+    if (high/low > low_high && firstclose<lastclose1 && prsmove < blackpercentdown && lastclose1/ten_minus > candles_10 && !pumpdetector) {
+        ui->transferLog->appendHtml("Blacklist would "+pair+" close-1 "+QLocale(QLocale::English).toString(lastclose2,'F',2)+" lastclose "+QLocale(QLocale::English).toString(lastclose1,'F',2) );
+        qDebug() << high << "/" << low << ">" << low_high << "&&" << firstclose << "<" << lastclose1 << "&&" << prsmove << "<" << blackpercentdown << "&&" << lastclose1 << "/" << ten_minus << ">" << candles_10 << "&&" << pumpdetector;
+        qDebug() << "Check " << pair << "Percent down " << prsmove << " lastclose1 " << lastclose1 <<  " lastclose2 " << lastclose2 << " rsi " << rsi;
+    }
+    if (prsup>7&&prsdown<blackpercentdown) qDebug() << "pump? " << pair << " three last full candles " << prsup << " last live candle " << prsdown << " rsi " << rsi;
+    //qDebug() << pair << " " << prsup << " " << prsdown << " " << rsi;
+    if (pair.contains("A_Coin")) {
+        qDebug() << high << "/" << low << ">" << low_high << "&&" << firstclose << "<" << lastclose1 << "&&" << prsmove << "<" << blackpercentdown << "&&" << lastclose1 << "/" << ten_minus << ">" << candles_10 << "&&" << pumpdetector;
+        qDebug() << "Check " << pair << "Percent down " << prsmove << " lastclose1 " << lastclose1 <<  " lastclose2 " << lastclose2 << " rsi " << rsi;
+    }
+    if (high/low > low_high && firstclose<lastclose1 && prsmove < blackpercentdown && lastclose1/ten_minus > candles_10 && pumpdetector){
         //qDebug() << low << " " << high;
         lastban=QDateTime::currentDateTime();
         isblacklist=true;
-        ui->transferLog->appendPlainText("Blacklist added "+pair+" close-1 "+QLocale(QLocale::English).toString(lastclose2,'F',2)+" lastclose "+QLocale(QLocale::English).toString(lastclose1,'F',2)+" "+lastban.toString() );
+        qDebug() << high << "/" << low << ">" << low_high << "&&" << firstclose << "<" << lastclose1 << "&&" << prsmove << "<" << blackpercentdown << "&&" << lastclose1 << "/" << ten_minus << ">" << candles_10 << "&&" << pumpdetector;
+        qDebug() << "Blacklisting " << pair << "Percent down " << prsmove << " lastclose1 " << lastclose1 <<  " lastclose2 " << lastclose2 << " rsi " << rsi;
+        ui->transferLog->appendHtml("<b>Blacklist added "+pair+"</b> close-1 "+QLocale(QLocale::English).toString(lastclose2,'F',2)+" lastclose "+QLocale(QLocale::English).toString(lastclose1,'F',2)+" "+lastban.toString() );
         savesettings("isblacklist",isblacklist);
         savesettings("lastban",lastban);
         return true;
@@ -540,7 +721,7 @@ bool MainWindow::reloadlogic(bool nowredcandles)
        Blacklist coin after two candles hitting stoploss
        */
 
-    QString autoserversrestart=loadsettings("autoserversrestart").toString();
+    QString excludeservers=loadsettings("excludeservers").toString();
     int lastredcandles=loadsettings("redcandles").toInt();
     int timeframenr=loadsettings("timeframe").toString().mid(1,1).toInt();
     int redcandles = loadsettings("redcandles").toInt();
@@ -552,7 +733,7 @@ bool MainWindow::reloadlogic(bool nowredcandles)
     if (runloop && enablelogic) {
         if (lastredcandles == nowredcandles && loadsettings("autorestart").toBool())
             for(auto & s : servers) {
-                if (autoserversrestart.contains(s)) {
+                if (excludeservers.contains(s)) {
                     if (timeframenr==5) if ((ct.minute()-100)*100 > 25) qDebug() << "readloadlogic timeframe 5m " << nowredcandles;
                 }
             }
@@ -562,7 +743,7 @@ bool MainWindow::reloadlogic(bool nowredcandles)
 
 bool MainWindow::stopbuylogic(bool nowgreencandles, int average_percent, int downturn)
 {
-    QString autoserversrestart=loadsettings("autoserversrestart").toString();
+    QString excludeservers=loadsettings("excludeservers").toString();
     QTime ct=QTime::currentTime();
     QStringList servers=loadsettings("servers").toStringList();
     bool runloop=true;
@@ -574,7 +755,7 @@ bool MainWindow::stopbuylogic(bool nowgreencandles, int average_percent, int dow
         //if ((ct.minute()-100)*100 > 25)
         //qDebug() << "stopbuylogic timeframe 1h "+pair+" average percent "+QString::number(average_percent) << "% up/down level a" << QString::number(downturn) << " " << ct.toString();
         for(auto & s : servers) {
-            if (autoserversrestart.contains(s)) {
+            if (excludeservers.contains(s)) {
                  //if (botstopped && nowgreencandles) strat_command("reload_config","","post",s);
                  if (timeframenr==5) if ((ct.minute()-100)*100 > 25) qDebug() << "stopbuylogic timeframe 5m "+QString::number(average_percent);
                  if (timeframenr==1) if ((ct.minute()-100)*100 > 25) {
@@ -593,27 +774,39 @@ void MainWindow::ctrl_whitelist(QJsonValue whitelist)
 {
     QString tmppair;
     QStringList wlist;
+    QJsonArray whitelistarray;
+    bool pumpdetector=loadsettings("pumpdetector").toBool();
+    bool enablestop=loadsettings("enablestop").toBool();
+    if (pumpdetector) whitelistarray=whitelist.toArray();
     timeframe="1h";
     limit=33;
     tot_average_percent=0;
     tot_downturn=0;
-    tot_pair_whitelist=0;
-    tot_movepr=0;
+    tot_pair_whitelist_pos=0;
+    tot_movepr_pos=0;
+    tot_pair_whitelist_neg=0;
+    tot_movepr_neg=0;
     ui->message->setText("Timer running...Please wait");
     ui->seekAll->setText("Cancel");
     ui->seekAll->setChecked(true);
-    for (int i = 0; i<100; i++) {
+    int pos=whitelistarray[1].toString().indexOf("/");
+    stake=whitelistarray[1].toString().mid(pos+1,whitelistarray[1].toString().length()-pos);
+    if (enablestop && !pumpdetector && stake.isEmpty()) stake="USDT";
+    //qDebug() << "Stake " << stake;
+
+    if (!whitelistarray.contains("BTC/"+stake) && stake != "" && enablestop) whitelistarray.append("BTC/"+stake);
+    for (int i = 0; i<whitelistarray.count(); i++) {
         commandid=6;
-        int pos=whitelist[i].toString().indexOf("/");
-        if (pos < 0) break;
-        tmppair=whitelist[i].toString();
-        pair=whitelist[i].toString().mid(0,pos)+whitelist[i].toString().mid(pos+1,whitelist[i].toString().length()-pos);
-        if (!stakelist.contains(whitelist[i].toString().mid(pos+1,whitelist[i].toString().length()-pos))) stakelist.append(whitelist[i].toString().mid(pos+1,whitelist[i].toString().length()-pos));
-        startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(3600000*33);
-        if(ui->message->isHidden())
+        tmppair=whitelistarray[i].toString();
+        int pos=whitelistarray[i].toString().indexOf("/");
+        pair=whitelistarray[i].toString().mid(0,pos)+whitelistarray[i].toString().mid(pos+1,whitelistarray[i].toString().length()-pos);
+        if (!stakelist.contains(whitelistarray[i].toString().mid(pos+1,whitelistarray[i].toString().length()-pos))) stakelist.append(whitelistarray[i].toString().mid(pos+1,whitelistarray[i].toString().length()-pos));
+        startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(mSecDay*33);
+        ui->message->setText("Checking pair "+addslashpair(pair));
+       /* if(ui->message->isHidden())
             ui->message->show();
         else
-            ui->message->hide();
+            ui->message->hide();*/
         if (!ui->seekAll->isChecked()) break;
         if (!blacklistdisplay.contains(tmppair)) {
             do_download();
@@ -622,37 +815,23 @@ void MainWindow::ctrl_whitelist(QJsonValue whitelist)
         pair=tmppair;
         commandid=5;
     }
-    for (int i = 0; i<100; i++) {
-        int pos=whitelist[i].toString().indexOf("/");
-        if (pos < 0) break;
-        tmppair=whitelist[i].toString();
-        wlist.append(tmppair);
-    }
-    QString stake;
-    if (!wlist.isEmpty()) stake=wlist.constFirst().mid(wlist.constFirst().indexOf("/")+1,wlist.constFirst().length()-wlist.constFirst().indexOf("/")-1);
-    if (!botwhitelist.isEmpty() && botwhitelist.contains(stake)) {
+    for (int i = 0; i<whitelistarray.count(); i++) {
+        tmppair=whitelistarray[i].toString();
 
-        for ( const auto& i : wlist  ) {
-            bool foundcoin=false;
-            for ( const auto& b : botwhitelist  )
-                if (i==b) foundcoin=true;
-            if (!foundcoin) {
-                qDebug() << "New coin " << i;
-                ui->transferLog->appendPlainText("New coin " + i);
-            }
-        }
+        wlist.append(tmppair);
+        QString coin=wlist[i].mid(0,wlist[i].indexOf("/"));
+        if (!coinlist.contains(coin)) coinlist.append(coin);
     }
-    for ( const auto& i : botwhitelist  ) {
-        if (!wlist.contains(i)) botwhitelist.removeAll(i);
-    }
-    for ( const auto& i : wlist  ) {
-        if (!botwhitelist.contains(i)) botwhitelist.append(i);
-    }
-    if (botwhitelist.contains(stake)) savesettings("whitelist",botwhitelist);
+
+    if (!wlist.isEmpty()) stake=wlist.constFirst().mid(wlist.constFirst().indexOf("/")+1,wlist.constFirst().length()-wlist.constFirst().indexOf("/")-1);
+
     if(ui->message->isHidden()) ui->message->show();
-    if (tot_average_percent != 0) {
-        ui->transferLog->appendPlainText("Total average percent " + QString::number(tot_average_percent) + " Total downturn " + QString::number(tot_downturn) + " Average move pr. " + QString::number(tot_movepr/tot_pair_whitelist)+" "+QString::number(tot_pair_whitelist));
-        qDebug() << "Total average percent " << tot_average_percent << " Total downturn " << tot_downturn;
+    if (tot_downturn != 0) {
+        ui->transferLog->appendHtml("Total average percent " + QString::number(tot_average_percent) + " Total downturn " +
+                                         QString::number(tot_downturn) + " Average pos move pr. " +
+                                         QString::number(tot_movepr_pos/tot_pair_whitelist_pos)+" "+ " Average neg move pr. " +
+                                         QString::number(tot_movepr_neg/tot_pair_whitelist_neg));
+        //qDebug() << "Total average percent " << tot_average_percent << " Total downturn " << tot_downturn;
     }
     ui->message->setText("Timer run done!");
     ui->seekAll->setChecked(false);
@@ -673,17 +852,16 @@ void MainWindow::timerdone()
     days=24;
     pair="BTCUSDT";
     searchon=true;
-    startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(3600000*33);
+    startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(mSecDay*33);
     QDateTime ct=QDateTime::currentDateTime();
     today=true;
     limit=33;
     serverlist=loadsettings("servers").toStringList();
-    //qDebug() << stopbot << " " << botstopped;
     QString status;
     if (botstopped) status="True";
     else status="False";
-    ui->transferLog->appendPlainText("Timer execute - Bot stopped: "+status+" Time "+QTime::currentTime().toString());
-    commandid=1;
+    ui->transferLog->appendHtml("Timer execute - Bot stopped: "+status+" Time "+QTime::currentTime().toString());
+    //commandid=1;
     do_download();
     today=false;
     if (!permblacklist.isEmpty() && loadsettings("pumpdetector").toBool()) {
@@ -692,18 +870,22 @@ void MainWindow::timerdone()
             strat_command("blacklist","{\"blacklist\": [\""+i+"\"]}","post",s);
     }
     delay(2000);
-    if (loadsettings("pumpdetector").toBool() || loadsettings("autorestart").toBool()) {
-        if (loadsettings("pumpdetector").toBool()) ui->transferLog->appendPlainText("Running pump detector, please wait.. Candles lookback "+QString::number(limit));
-        if (loadsettings("autorestart").toBool()) ui->transferLog->appendPlainText("Running stop/start detect please wait.. Candles lookback "+QString::number(limit));
+    if (loadsettings("pumpdetector").toBool() || loadsettings("autorestart").toBool() || loadsettings("enablestop").toBool()) {
+        if (loadsettings("pumpdetector").toBool()) ui->transferLog->appendHtml("Running pump detector, please wait.. Candles lookback "+QString::number(limit));
+        if (loadsettings("autorestart").toBool()) ui->transferLog->appendHtml("Running stop/start detect please wait.. Candles lookback "+QString::number(limit));
+        if (loadsettings("enablestop").toBool()) ui->transferLog->appendHtml("Running BTC flash crash detect please wait.. Candles lookback "+QString::number(limit));
         on_actionWhitelist_triggered();
     }
     if (!blacklist.isEmpty() && loadsettings("pumpdetector").toBool()) {
         for ( const auto& i : blacklist  ) {
             int c=0;
             for ( const auto& s : serverlist  ) {
-                QString stake=stakelist[c];
-                qDebug() << stake << " " << stakelist << " " << c;
-                if (stake == i.mid(i.length()-4,4))
+                //if (stakelist.count() < c) break;
+                // QString cstake=stakelist[c];
+                int pos_stake=s.indexOf("/");
+                QString sstake=s.mid(pos_stake+1,s.length()-pos_stake-1);
+                qDebug() << sstake << " " << stakelist << " " << c << " " << stakelist.count();
+                if (sstake == i.mid(i.length()-4,4))
                     strat_command("blacklist","{\"blacklist\": [\""+i+"\"]}","post",s);
                 c++;
             }
@@ -719,6 +901,8 @@ void MainWindow::timerdone()
         savesettings("lastban",lastban);
         searchon=false;
         on_actionReload_config_triggered();
+        delay(50000);
+        timerdone();
     }
     //qDebug() << lastban << " " << ct.addSecs(-loadsettings("banreload").toInt()*3600) << " " << loadsettings("pumpdetector").toBool() << " " << isblacklist;
     searchon=false;
@@ -772,7 +956,7 @@ void MainWindow::refresh()
     cd = cd.addDays((limit/days)-today);
     ui->message->setText("Forward date: "+ ui->startdate->date().toString("ddd d MMM yy"));
     if ((limit > 1000 && customtimeframe)) {
-        if (limit > 1000 && customtimeframe) ui->transferLog->appendPlainText("ERROR! Custom timeframe out of scope! Reduce days\n or use bigger timeframe.\n");
+        if (limit > 1000 && customtimeframe) ui->transferLog->appendHtml("ERROR! Custom timeframe out of scope! Reduce days<br> or use bigger timeframe.<br>");
         customtimeframe=false;
     } else {
         if (cd > QDate::currentDate()) {
@@ -792,32 +976,56 @@ void MainWindow::refresh()
 
 bool MainWindow::botMonitor(double btc_high_1h, double next_high, double btc_close, double next_close, int i)
 {
-    int mincandle=limit-3;
+    int mincandle=limit-1;
     QString btc=QString::number(btc_high_1h);
     //qDebug() << btc.mid(3,btc.length()-3);
-    if (btc.mid(3,btc.length()-3) == "00" && mincandle<=i && ((btc_high_1h > next_high || btc_close > next_close) && (i != 23 || btc_close-250 > next_close))) return true;
-    //qDebug() << btc.mid(3,btc.length()-3) << " " << btc_high_1h << " " << next_high << " " << btc_close << " " << next_close << " " << i;
+    double percent_change_close=(next_close/btc_close*100)-100;
+    //qDebug() << pair << " " << btc_close << " " << next_close << " " << percent_change_close << " " << i;
+    double btc_fall=loadsettings("btc_fall").toDouble();
+    if (percent_change_close < btc_fall && i==32) return true;
+    int split=btc.indexOf(".");
+    QString btcfraction=btc.mid(split+1,btc.length()-split-1);
+    QString btcwhole=btc.mid(0,split);
+
+    if (btcwhole.mid(btcwhole.length()-1,btcwhole.length()) == "0" && btcfraction == btcwhole && btcwhole != "0" && i==mincandle) {
+        //qDebug() << btcwhole << " " << btcfraction << " " << btc << " " << btcwhole.mid(btcwhole.length()-1,btcwhole.length());
+        ui->transferLog->appendHtml("<b>BTC drop comming?</b> High price is "+ btc);
+    }
+
     return false;
 }
 
 void MainWindow::strat_command(QString command, QString param, QString get_post, QString server)
 {
     botcommand=command;
-    ui->transferLog->appendPlainText("Running "+command+" on server "+server);
+    bool exclude=false;
+    QString excludeservers=loadsettings("excludeservers").toString();
+    if (server.indexOf("-") > 0) {
+        int pos_ex=server.indexOf("-"), pos_stake=server.indexOf("/");
+        exchange=server.mid(pos_ex+1,pos_stake-pos_ex-1);
+        stake=server.mid(pos_stake+1,server.length()-pos_stake-1);
+        server=server.mid(0,pos_ex);
+        QStringList exServ=excludeservers.split(",");
+        if (exServ.contains(server)) exclude=true;
+    }
+    if (get_post=="get") stratget=true;
+    else stratget=false;
+    if (!exclude) ui->transferLog->appendHtml("Running "+command+" on server "+server);
+    else ui->transferLog->appendHtml("Server "+server+" is excluded");
     QString keys=loadsettings("apikey").toString();
-    QUrl url = QUrl(QString("http://"+server+"/api/v1/"+command));
-    QString arg="Basic "+keys;
-    QByteArray jsonstring=param.toUtf8();
-    QNetworkRequest request(url);
-    manager->connectToHost(server.mid(0,server.indexOf(":")),server.mid(server.indexOf(":")+1,4).toInt());
-
-
-    request.setHeader(QNetworkRequest::ContentTypeHeader,QString("application/json"));
-    request.setRawHeader("accept", "application/json");
-    request.setRawHeader(QByteArray("Authorization"), arg.toUtf8());
-    if (get_post == "get") manager->get(request);
-    if (get_post == "post") manager->post(request,param.toUtf8());
-    delay(1000);
+    if (!exclude) {
+        QUrl url = QUrl(QString("http://"+server+"/api/v1/"+command));
+        QString arg="Basic "+keys;
+        QByteArray jsonstring=param.toUtf8();
+        QNetworkRequest request(url);
+        manager->connectToHost(server.mid(0,server.indexOf(":")),server.mid(server.indexOf(":")+1,4).toInt());
+        request.setHeader(QNetworkRequest::ContentTypeHeader,QString("application/json"));
+        request.setRawHeader("accept", "application/json");
+        request.setRawHeader(QByteArray("Authorization"), arg.toUtf8());
+        if (get_post == "get" ) manager->get(request);
+        if (get_post == "post") manager->post(request,param.toUtf8());
+        delay(1000);
+    }
 }
 
 void MainWindow::on_forwarddays_editingFinished()
@@ -848,6 +1056,7 @@ void MainWindow::delay(int msec)
 void MainWindow::on_rsi_calc_pressed()
 {
     double candles=0;
+
     timeframe = ui->timeframes->currentText();
     if (timeframe=="5m") candles=2.75;
     if (timeframe=="1h") candles=33;
@@ -856,10 +1065,10 @@ void MainWindow::on_rsi_calc_pressed()
     if (timeframe=="8h") candles=364;
     if (timeframe=="1d") candles=792;
     limit=33;
-    startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(3600000*candles);
+    startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(mSecDay*candles);
     commandid=1;
     if (ui->seekAll->isChecked() && !searchon) {
-        ui->transferLog->appendPlainText("RSI search < "+QString::number(ui->rsi->value())+" - Timeframe "+ timeframe);
+        ui->transferLog->appendHtml("RSI search < "+QString::number(ui->rsi->value())+" - Timeframe "+ timeframe);
         ui->message->setText("RSI searching...Please wait");
         QString tmpPair=pair;
         ui->reload->setHidden(true);
@@ -872,13 +1081,13 @@ void MainWindow::on_rsi_calc_pressed()
                 ui->message->hide();
           pair=i;
 
-          do_download();
+          if (!pair.isEmpty()) do_download();
           ui->pairlist->setCurrentText(pair);
           if (!ui->seekAll->isChecked()) break;
           delay(1000);
         }
         if(ui->message->isHidden()) ui->message->show();
-        ui->transferLog->appendPlainText("------------------------");
+        ui->transferLog->appendHtml("------------------------");
         ui->seekAll->setChecked(false);
         ui->reload->setHidden(false);
         ui->seekAll->setText("Seek all");
@@ -909,16 +1118,20 @@ void MainWindow::on_actionStopbuy_triggered()
         commandid=2;
         for ( const auto& s : serverlist  )
             strat_command("stopbuy","{\"tradeid\": \"all\"}","post",s);
-        ui->transferLog->appendPlainText("Stopbuy!");
+        ui->transferLog->appendHtml("Stopbuy!");
 }
 
 void MainWindow::on_actionReload_config_triggered()
 {
     botstopped=false;
     commandid=2;
+    blacklistdisplay="";
+    isblacklist=false;
+    savesettings("activeblacklist",blacklistdisplay);
+    savesettings("isblacklist",isblacklist);
     for ( const auto& s : serverlist  )
         strat_command("reload_config","","post",s);
-    ui->transferLog->appendPlainText("Reload_config!");
+    ui->transferLog->appendHtml("Reload_config!");
 }
 
 void MainWindow::forcebuy(QString pair, double price, QString server)
@@ -938,7 +1151,7 @@ void MainWindow::on_actionForcesell_all_triggered()
         commandid=2;
         for ( const auto& s : serverlist  )
             strat_command("forcesell","{\"tradeid\": \"all\"}","post",s);
-        ui->transferLog->appendPlainText("Forcesell all!");
+        ui->transferLog->appendHtml("Forcesell all!");
     }
 }
 
@@ -955,21 +1168,116 @@ void MainWindow::on_actionList_status_triggered()
     for ( const auto& s : serverlist  )
         strat_command("status","","get",s);
     //strat_command("blacklist","{\"blacklist\": [\"ETH/USDT\"]}","post");
-    ui->transferLog->appendPlainText("Status table");
+    ui->transferLog->appendHtml("Status table");
 }
 
 void MainWindow::on_actionWhitelist_triggered()
 {
     commandid=5;
     blacklist.clear();
-
+    botwhitelist=loadsettings("whitelist").toStringList();
     for ( const auto& s : serverlist  )
         strat_command("whitelist","","get",s);
-    ui->transferLog->appendPlainText("Blacklisted ");
+    ui->transferLog->appendHtml("Blacklisted ");
     if (!blacklistdisplay.isEmpty())
-        ui->transferLog->appendPlainText(blacklistdisplay);
-    else ui->transferLog->appendPlainText("None");
+        ui->transferLog->appendHtml(blacklistdisplay);
+    else ui->transferLog->appendHtml("None");
     QTime ct=QTime::currentTime().addMSecs(timer->remainingTime());
 
-    ui->transferLog->appendPlainText("Next reload "+ lastban.addSecs(loadsettings("banreload").toInt()*3600).toString()+" Next timer run "+ct.toString());
+
+    if (!botwhitelist.isEmpty()) {
+
+        for ( const auto& i : coinlist  ) {
+            bool foundcoin=false;
+            for ( const auto& b : botwhitelist  )
+                if (i==b) foundcoin=true;
+            if (!foundcoin) {
+                qDebug() << "New coin " << i;
+                ui->transferLog->appendHtml("New coin " + i);
+            }
+        }
+    }
+    //qDebug() << botwhitelist << " " << stake << " " << pair;
+
+    QSettings appsettings("QTinman",appgroup);
+    appsettings.beginGroup(appgroup);
+    appsettings.setValue("whitelist", QVariant::fromValue(coinlist));
+    appsettings.endGroup();
+
+
+
+    if (isblacklist)
+        ui->transferLog->appendHtml("Next reload "+ lastban.addSecs(loadsettings("banreload").toInt()*3600).toString()+" Next timer run "+ct.toString()+"<br>----------------------------------");
+    else
+        ui->transferLog->appendHtml(" Next timer run "+ct.toString()+"<br>----------------------------------");
+}
+
+void MainWindow::on_searchflatcoins_clicked()
+{
+    QStringList pairlists=readpairfromfile();
+    double candles=0;
+    timeframe = ui->timeframes->currentText();
+    if (timeframe=="5m") candles=2.75;
+    if (timeframe=="1h") candles=33;
+    if (timeframe=="2h") candles=66;
+    if (timeframe=="4h") candles=132;
+    if (timeframe=="8h") candles=364;
+    if (timeframe=="1d") candles=792;
+    limit=33;
+    startdate = QDateTime(QDate::currentDate(),QTime::currentTime()).toMSecsSinceEpoch()-(mSecDay*candles);
+    commandid=1;
+    searchon=true;
+    ui->transferLog->appendHtml("Flat coin search - Timeframe "+ timeframe);
+    ui->message->setText("Flat coin search...Please wait");
+    QString tmpPair=pair;
+    ui->reload->setHidden(true);
+    ui->seekAll->setChecked(true);
+    ui->seekAll->setText("Cancel");
+    ui->timeframes->setHidden(true);
+    for ( const auto& i : pairlists  ) {
+        if(ui->message->isHidden())
+            ui->message->show();
+        else
+            ui->message->hide();
+        pair=i;
+        if (!pair.isEmpty()) do_download();
+      ui->pairlist->setCurrentText(pair);
+      if (!ui->seekAll->isChecked()) break;
+      delay(1000);
+    }
+    if(ui->message->isHidden()) ui->message->show();
+    ui->transferLog->appendHtml("------------------------");
+    ui->seekAll->setChecked(false);
+    ui->reload->setHidden(false);
+    ui->seekAll->setText("Seek all");
+    ui->timeframes->setHidden(false);
+    pair=tmpPair;
+    ui->pairlist->setCurrentText(pair);
+    ui->message->setText("Flat coin search done!");
+    searchon=false;
+}
+
+QStringList MainWindow::readpairfromfile()
+{
+    QString content="";
+    QStringList pairlists;
+    QString filename="/home/john/freqdocker/busd_binance.txt" ;
+    QFile file;
+    file.setFileName(filename);
+    if (file.error()) qDebug() << file.errorString();
+    if (file.open(QIODevice::ReadOnly)) {
+        QTextStream in(&file);
+        content = in.readAll();
+        file.close();
+    }
+    content.remove(",");
+    content.remove("\t");
+    content.remove("/");
+    content.remove("\"");
+    content.remove(" ");
+    content.remove(" \n");
+    content=content.trimmed();
+    pairlists = content.split("\n");
+    pairlists.sort();
+    return pairlists;
 }

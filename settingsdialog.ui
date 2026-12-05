@@ -6,12 +6,16 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>401</width>
-    <height>436</height>
+    <width>430</width>
+    <height>548</height>
    </rect>
   </property>
   <property name="windowTitle">
    <string>Settings</string>
+  </property>
+  <property name="windowIcon">
+   <iconset resource="resources.qrc">
+    <normaloff>:/new/icon/t_black.png</normaloff>:/new/icon/t_black.png</iconset>
   </property>
   <layout class="QGridLayout" name="gridLayout_3">
    <item row="0" column="0">
@@ -19,21 +23,45 @@
      <item row="0" column="0" colspan="2">
       <widget class="QCheckBox" name="enableStop">
        <property name="text">
-        <string>Stop bot when BTC RSI less than</string>
+        <string>Stop bot when BTC falls below</string>
        </property>
       </widget>
      </item>
-     <item row="0" column="2">
-      <widget class="QSpinBox" name="rsi_stop_nr"/>
+     <item row="0" column="2" colspan="2">
+      <widget class="QDoubleSpinBox" name="btc_fall">
+       <property name="minimum">
+        <double>-50.000000000000000</double>
+       </property>
+       <property name="maximum">
+        <double>0.000000000000000</double>
+       </property>
+      </widget>
      </item>
-     <item row="1" column="0">
+     <item row="1" column="0" colspan="3">
+      <widget class="QLabel" name="label_16">
+       <property name="text">
+        <string>And reload when percent is over</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="3">
+      <widget class="QDoubleSpinBox" name="btc_reload">
+       <property name="minimum">
+        <double>-5.000000000000000</double>
+       </property>
+       <property name="maximum">
+        <double>10.000000000000000</double>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
       <widget class="QLabel" name="label">
        <property name="text">
         <string>FreqUI API key</string>
        </property>
       </widget>
      </item>
-     <item row="1" column="1" colspan="2">
+     <item row="2" column="1" colspan="3">
       <widget class="QLineEdit" name="apikey"/>
      </item>
     </layout>
@@ -125,6 +153,34 @@
     </layout>
    </item>
    <item row="4" column="0">
+    <layout class="QHBoxLayout" name="horizontalLayout_6">
+     <item>
+      <widget class="QLabel" name="label_14">
+       <property name="text">
+        <string>Last candle downturn for blacklist</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QDoubleSpinBox" name="blackpercentdown">
+       <property name="minimum">
+        <double>-10.000000000000000</double>
+       </property>
+       <property name="maximum">
+        <double>0.000000000000000</double>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="label_15">
+       <property name="text">
+        <string>%</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item row="5" column="0">
     <widget class="QLabel" name="message2">
      <property name="text">
       <string/>
@@ -134,17 +190,17 @@
      </property>
     </widget>
    </item>
-   <item row="5" column="0" colspan="2">
+   <item row="6" column="0" colspan="2">
     <layout class="QHBoxLayout" name="horizontalLayout_4">
      <item>
       <widget class="QLabel" name="label_12">
        <property name="text">
-        <string>Servers  or All</string>
+        <string>Exclude servers &quot;,&quot;</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QLineEdit" name="servers_2"/>
+      <widget class="QLineEdit" name="excludeservers"/>
      </item>
      <item>
       <widget class="QToolButton" name="autofillservers">
@@ -162,7 +218,7 @@
      </item>
     </layout>
    </item>
-   <item row="6" column="0" colspan="2">
+   <item row="7" column="0" colspan="2">
     <layout class="QHBoxLayout" name="horizontalLayout_3">
      <item>
       <widget class="QLabel" name="label_9">
@@ -186,7 +242,7 @@
      </item>
     </layout>
    </item>
-   <item row="7" column="0" colspan="2">
+   <item row="8" column="0" colspan="2">
     <layout class="QHBoxLayout" name="horizontalLayout_5">
      <item>
       <widget class="QLabel" name="label_10">
@@ -213,7 +269,21 @@
      </item>
     </layout>
    </item>
-   <item row="8" column="0">
+   <item row="9" column="0">
+    <layout class="QHBoxLayout" name="horizontalLayout_7">
+     <item>
+      <widget class="QLabel" name="label_17">
+       <property name="text">
+        <string>Flat coin search max percent change</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QDoubleSpinBox" name="maxpercentchange"/>
+     </item>
+    </layout>
+   </item>
+   <item row="10" column="0">
     <widget class="QLabel" name="message">
      <property name="text">
       <string/>
@@ -223,19 +293,21 @@
      </property>
     </widget>
    </item>
-   <item row="9" column="0">
+   <item row="11" column="0">
     <widget class="QLabel" name="label_2">
      <property name="text">
       <string>FreqUI server:port</string>
      </property>
     </widget>
    </item>
-   <item row="10" column="0">
+   <item row="12" column="0">
     <widget class="QTextEdit" name="servers"/>
    </item>
   </layout>
  </widget>
- <resources/>
+ <resources>
+  <include location="resources.qrc"/>
+ </resources>
  <connections>
   <connection>
    <sender>buttonBox</sender>
